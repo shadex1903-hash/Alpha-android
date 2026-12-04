@@ -129,7 +129,7 @@ private fun DiscoverUsersScreen(uid: String, db: FirebaseFirestore) {
                         db.runTransaction { tx ->
                             val existing = tx.get(requestRef)
                             val reverse = tx.get(reverseRef)
-                            if (existing.exists() || reverse.getString("status") == "accepted") {
+                            if (existing.exists() || reverse.exists()) {
                                 throw IllegalStateException("Bu kullanıcıya zaten istek gönderdin veya zaten arkadaşsınız.")
                             }
                             tx.set(requestRef, mapOf(
