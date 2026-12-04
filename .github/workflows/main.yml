@@ -1,4 +1,3 @@
-
 name: Build ALPHA APK
 
 on:
@@ -28,15 +27,50 @@ jobs:
         run: |
           unzip -q ALPHA-android-starter.zip -d extracted
           PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -print -quit)")
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "Android project settings.gradle.kts was not found in the ZIP."
+            exit 1
+          fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project: $PROJECT_DIR"
+
+      - name: Align Java and Kotlin JVM targets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path(os.environ["PROJECT_DIR"])
+          files = list(root.rglob("build.gradle.kts"))
+          if not files:
+              raise SystemExit("No build.gradle.kts files found in extracted project")
+          for path in files:
+              text = path.read_text()
+              if "com.android.application" in text or "com.android.library" in text:
+                  marker = "android {"
+                  if marker not in text:
+                      continue
+                  block = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+                  text = text.replace(marker, marker + block, 1)
+                  path.write_text(text)
+                  print(f"Aligned JVM targets in {path}")
+          PY
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug
+          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ALPHA-debug-APK
-          path: extracted/ALPHA-android/app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
