@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val functions = remember { FirebaseFunctions.getInstance() }
+    val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var liveRoom by remember { mutableStateOf<Room?>(null) }
     var connected by remember { mutableStateOf(false) }
     var microphoneOn by remember { mutableStateOf(false) }
