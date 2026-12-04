@@ -35,9 +35,11 @@ private val SocialMuted = Color(0xFFAAA1B8)
 
 @Composable
 fun AlphaAppShell(uid: String, email: String, onSignOut: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(3) }
     val db = remember { FirebaseFirestore.getInstance() }
     var displayName by remember { mutableStateOf(email.substringBefore("@").ifBlank { "ALPHA Kullanıcısı" }) }
+    var gold by remember { mutableIntStateOf(0) }
+    var crystals by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(uid) {
         val ref = db.collection("users").document(uid)
@@ -54,31 +56,114 @@ fun AlphaAppShell(uid: String, email: String, onSignOut: () -> Unit) {
                 ))
             } else {
                 displayName = snap.getString("displayName") ?: displayName
+                gold = (snap.getLong("gold") ?: 0L).toInt()
+                crystals = (snap.getLong("crystals") ?: 0L).toInt()
             }
         }
     }
 
     Scaffold(
         containerColor = SocialBg,
+        topBar = {
+            Row(
+                Modifier.fillMaxWidth().background(SocialBg).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("ALPHA", color = SocialPurple, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text("Gerçek insanlar, gerçek sohbet", color = SocialMuted, fontSize = 10.sp)
+                }
+                Surface(color = Color(0xFF2B2112), shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("✦", color = Color(0xFFFFC857), fontSize = 14.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Text(gold.toString(), color = Color(0xFFFFD778), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.width(7.dp))
+                Surface(color = Color(0xFF211A36), shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("◆", color = Color(0xFFB995FF), fontSize = 13.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Text(crystals.toString(), color = Color(0xFFD5C0FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = SocialPanel, contentColor = SocialText) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("Odalar") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.PersonSearch, null) }, label = { Text("Ara") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.People, null) }, label = { Text("Arkadaşlar") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Mesajlar") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.AccountCircle, null) }, label = { Text("Profil") })
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.People, null) }, label = { Text("Gruplar", fontSize = 9.sp) })
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("Kanallar", fontSize = 9.sp) })
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.PersonSearch, null) }, label = { Text("Arama", fontSize = 9.sp) })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Mic, null) }, label = { Text("Odalar", fontSize = 9.sp) })
+                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Mesajlar", fontSize = 9.sp) })
+                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.AccountCircle, null) }, label = { Text("Profil", fontSize = 9.sp) })
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                0 -> RoomsHome(uid, displayName, onSignOut)
-                1 -> DiscoverUsersScreen(uid, db)
-                2 -> FriendRequestsScreen(uid, db)
-                3 -> PrivateChatsScreen(uid, db)
+                0 -> GroupsLandingScreen()
+                1 -> ChannelsLandingScreen()
+                2 -> DiscoverUsersScreen(uid, db)
+                3 -> RoomsHome(uid, displayName, onSignOut)
+                4 -> PrivateChatsScreen(uid, db)
                 else -> ProfileScreen(uid, email, displayName, db, onSignOut)
             }
         }
+    }
+}
+
+@Composable
+private fun GroupsLandingScreen() {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Grup sohbetleri", color = SocialText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Arkadaşlarınla bir araya gel.", color = SocialMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+        Surface(color = SocialPanel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.People, null, tint = SocialPurple, modifier = Modifier.size(42.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Grup sohbetlerin burada görünecek", color = SocialText, fontWeight = FontWeight.Bold)
+                Text("Henüz oluşturulmuş bir grup sohbetin yok.", color = SocialMuted, fontSize = 12.sp)
+                Text("Bu alan gerçek grup sohbeti altyapısı eklendiğinde etkinleşecek.", color = SocialMuted, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Arkadaşların", color = SocialText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Arkadaşlık istekleri ve arkadaş listesi için profil bölümündeki Arkadaşlar alanını kullan.", color = SocialMuted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun ChannelsLandingScreen() {
+    val channels = listOf(
+        "Genel Sohbet" to "Herkesin katılabileceği sohbet konuları",
+        "Müzik" to "Müzik ve şarkı üzerine sohbet",
+        "Oyun" to "Oyun severlerle tanış",
+        "Dertleşme" to "Paylaşmak ve dinlemek için",
+        "Gece Muhabbeti" to "Gece sohbetleri"
+    )
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Kanallar", color = SocialText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("İlgi alanlarına göre toplulukları keşfet.", color = SocialMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+        channels.forEachIndexed { index, item ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                    .background(SocialPanel, RoundedCornerShape(15.dp)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(42.dp).background(listOf(Color(0xFF7654D6), Color(0xFFCF5E9D), Color(0xFF397FC5), Color(0xFF318D78), Color(0xFFB47B32))[index], RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Groups, null, tint = Color.White)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.first, color = SocialText, fontWeight = FontWeight.Bold)
+                    Text(item.second, color = SocialMuted, fontSize = 11.sp)
+                }
+                Text("›", color = SocialPurple, fontSize = 25.sp)
+            }
+        }
+        Text("Kanallara katılma özelliği sonraki geliştirme aşamasında etkinleştirilecek.", color = SocialMuted, fontSize = 11.sp)
     }
 }
 
