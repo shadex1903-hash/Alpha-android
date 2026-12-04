@@ -51,6 +51,8 @@ private val roomCategories = listOf(
     RoomCategory("Flört", "#FB7185"),
     RoomCategory("Gece Muhabbeti", "#F59E0B")
 )
+private data class AlphaRoomMessage(val id: String, val senderId: String, val senderName: String, val text: String)
+
 private data class AlphaRoom(
     val id: String, val name: String, val category: String, val color: String,
     val type: String, val capacity: Int, val members: List<String>, val ownerId: String
@@ -292,7 +294,10 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
     val db = remember { FirebaseFirestore.getInstance() }
     var current by remember { mutableStateOf(room) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Bu oda çevrimiçi olarak Firebase'e kayıtlıdır. Ses bağlantısı ayrıca kurulmalıdır.") }
+    var chatText by remember { mutableStateOf("") }
+    var chatMessages by remember { mutableStateOf<List<AlphaRoomMessage>>(emptyList()) }
+    var chatError by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Oda sohbeti aktif. Canlı ses bağlantısı sonraki aşamada eklenecek.") }
     DisposableEffect(room.id) {
         val registration = db.collection("rooms").document(room.id).addSnapshotListener { snapshot, error ->
             if (error != null) onError(error.localizedMessage ?: "Oda güncellenemedi.")
@@ -307,23 +312,70 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
         onDispose { registration.remove() }
     }
     val joined = current.members.contains(uid)
+    DisposableEffect(room.id, joined) {
+        if (!joined) {
+            chatMessages = emptyList()
+            onDispose { }
+        } else {
+            val registration = db.collection("rooms").document(room.id).collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING).limit(50)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) chatError = error.localizedMessage ?: "Sohbet yüklenemedi."
+                    else chatMessages = snapshot?.documents?.map { doc ->
+                        AlphaRoomMessage(doc.id, doc.getString("senderId") ?: "",
+                            doc.getString("senderName") ?: "Kullanıcı", doc.getString("text") ?: "")
+                    } ?: emptyList()
+                }
+            onDispose { registration.remove() }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = AlphaText) }
             Text(current.name, color = AlphaText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(120.dp).background(current.tint, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(92.dp).background(current.tint, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(30.dp))
                 Text(current.category, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
-        Text("ODADAKİ KULLANICILAR  ${current.members.size}/${current.capacity}", color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        Text("ODADAKİ KULLANICILAR  ${current.members.size}/${current.capacity}", color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp, bottom = 4.dp))
         current.members.forEach { member ->
-            Text(if (member == uid) "Sen (oda sahibi/üye)" else "Üye • ${member.take(8)}", color = AlphaText, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp))
+            Text(if (member == uid) "Sen (oda sahibi/üye)" else "Üye • ${member.take(8)}", color = AlphaText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 3.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(status, color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        Divider(color = AlphaMuted.copy(alpha = .2f), modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        Text("ODA SOHBETİ", color = AlphaPurple, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+        if (!joined) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Mesajları görmek ve yazmak için önce odaya katıl.", color = AlphaMuted, fontSize = 12.sp)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(chatMessages, key = { it.id }) { message ->
+                    Column(Modifier.fillMaxWidth().background(AlphaPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        Text(if (message.senderId == uid) "Sen" else message.senderName, color = AlphaPurple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(message.text, color = AlphaText, fontSize = 13.sp)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = chatText, onValueChange = { chatText = it.take(500) }, modifier = Modifier.weight(1f), placeholder = { Text("Odaya mesaj yaz...") }, singleLine = true)
+                Spacer(Modifier.width(8.dp))
+                Button(enabled = chatText.isNotBlank(), onClick = {
+                    val text = chatText.trim()
+                    if (text.isNotEmpty()) {
+                        chatText = ""
+                        db.collection("rooms").document(room.id).collection("messages").add(
+                            mapOf("senderId" to uid, "senderName" to displayName.substringBefore("@").take(32),
+                                "text" to text, "createdAt" to FieldValue.serverTimestamp())
+                        ).addOnFailureListener { chatError = it.localizedMessage ?: "Mesaj gönderilemedi." }
+                    }
+                }) { Text("Gönder") }
+            }
+        }
+        if (chatError.isNotBlank()) Text(chatError, color = Color(0xFFFF7777), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
+        Text(status, color = AlphaMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
         Button(
             onClick = {
                 busy = true
