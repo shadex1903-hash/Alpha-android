@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.google.firebase.functions.FirebaseFunctions
 import io.livekit.android.LiveKit
@@ -96,7 +97,7 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(androidx.compose.ui.unit.dp(8))) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message)
         if (!connected) {
             Button(
