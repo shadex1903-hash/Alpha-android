@@ -51,6 +51,8 @@ private val roomCategories = listOf(
     RoomCategory("Flört", "#FB7185"),
     RoomCategory("Gece Muhabbeti", "#F59E0B")
 )
+private data class AlphaRoomMessage(val id: String, val senderId: String, val senderName: String, val text: String)
+
 private data class AlphaRoom(
     val id: String, val name: String, val category: String, val color: String,
     val type: String, val capacity: Int, val members: List<String>, val ownerId: String
@@ -85,7 +87,7 @@ private fun AlphaRoot() {
         if (user == null) AuthPage(onAuth = { email, password, create, done ->
             val task = if (create) auth.createUserWithEmailAndPassword(email, password) else auth.signInWithEmailAndPassword(email, password)
             task.addOnCompleteListener { result -> done(result.exception?.localizedMessage) }
-        }) else RoomsHome(user!!.uid, user!!.email ?: "ALPHA Kullanıcısı", onSignOut = { auth.signOut() })
+        }) else AlphaAppShell(user!!.uid, user!!.email ?: "ALPHA Kullanıcısı", onSignOut = { auth.signOut() })
     }
 }
 
@@ -123,13 +125,13 @@ private fun AuthPage(onAuth: (String, String, Boolean, (String?) -> Unit) -> Uni
 }
 
 @Composable
-private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
+fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
     val db = remember { FirebaseFirestore.getInstance() }
     var rooms by remember { mutableStateOf<List<AlphaRoom>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<AlphaRoom?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
     var specialTab by remember { mutableStateOf(false) }
+    var creatingRoom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
     DisposableEffect(db) {
@@ -162,8 +164,35 @@ private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
         containerColor = AlphaBg,
         floatingActionButtonPosition = FabPosition.Start,
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreate = true }, containerColor = AlphaPurple, contentColor = Color.White) {
-                Icon(Icons.Default.Add, contentDescription = "Oda oluştur")
+            FloatingActionButton(onClick = {
+                if (creatingRoom) return@FloatingActionButton
+                creatingRoom = true
+                val names = listOf("Gece Sohbeti", "Mor Dünya", "Yeni Tanışmalar", "Sonsuz Muhabbet", "Kahve Molası", "Rastgele Sohbet", "Yıldızlar Altında", "Günün Konusu", "Müzik Köşesi", "Dost Meclisi")
+                val chosen = roomCategories.random()
+                val roomName = names.random() + " " + (100..999).random()
+                val capacity = listOf(3, 4).random()
+                val roomRef = db.collection("rooms").document()
+                val roomType = if (specialTab) "special" else "normal"
+                val roomData = hashMapOf<String, Any>(
+                    "name" to roomName, "category" to chosen.name, "color" to chosen.color,
+                    "type" to roomType, "capacity" to capacity, "ownerId" to uid,
+                    "ownerName" to displayName.take(32), "memberIds" to listOf(uid),
+                    "isActive" to true, "createdAt" to FieldValue.serverTimestamp()
+                )
+                error = ""
+                roomRef.set(roomData)
+                    .addOnSuccessListener {
+                        creatingRoom = false
+                        selected = AlphaRoom(roomRef.id, roomName, chosen.name, chosen.color, roomType, capacity, listOf(uid), uid)
+                    }
+                    .addOnFailureListener { ex ->
+                        creatingRoom = false
+                        val code = (ex as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name ?: "UNKNOWN"
+                        error = "Oda oluşturulamadı ($code): " + (ex.localizedMessage ?: "Bilinmeyen hata")
+                    }
+            }, containerColor = AlphaPurple, contentColor = Color.White) {
+                if (creatingRoom) CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Add, contentDescription = "Rastgele oda oluştur")
             }
         }
     ) { padding ->
@@ -204,12 +233,7 @@ private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
         }
     }
 
-    if (showCreate) CreateRoomDialog(
-        special = specialTab, uid = uid, ownerName = displayName, db = db,
-        onDismiss = { showCreate = false },
-        onCreated = { showCreate = false; selected = it },
-        onError = { error = it }
-    )
+
 }
 
 @Composable
@@ -229,75 +253,15 @@ private fun RoomCard(room: AlphaRoom, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CreateRoomDialog(
-    special: Boolean, uid: String, ownerName: String, db: FirebaseFirestore,
-    onDismiss: () -> Unit, onCreated: (AlphaRoom) -> Unit, onError: (String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(roomCategories.first()) }
-    var capacity by remember { mutableIntStateOf(4) }
-    var busy by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = AlphaPanel,
-        title = { Text(if (special) "Özel oda oluştur" else "Rastgele oda oluştur", color = AlphaText, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (special) {
-                    OutlinedTextField(name, { name = it.take(32) }, label = { Text("Oda adı") }, singleLine = true)
-                    Text("Oda kategorisi", color = AlphaMuted, fontSize = 12.sp)
-                    roomCategories.forEach { item ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (category == item) item.tint.copy(alpha = .18f) else Color.Transparent).clickable { category = item }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(13.dp).background(item.tint, CircleShape))
-                            Spacer(Modifier.width(9.dp))
-                            Text(item.name, color = AlphaText)
-                        }
-                    }
-                    Text("Kapasite", color = AlphaMuted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(3, 4, 5, 6, 8, 10).forEach { n ->
-                            FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text(n.toString()) })
-                        }
-                    }
-                } else {
-                    Text("Sistem rastgele bir başlık ve renk seçecek. Oda kapasitesi 3 veya 4 kişi olacak.", color = AlphaMuted)
-                    Text("Kapasite otomatik olarak 3 veya 4 kişi seçilir.", color = AlphaMuted, fontSize = 12.sp)
-                }
-                Box(Modifier.fillMaxWidth().height(38.dp).background(category.tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Text(if (special) category.name else "Rastgele renk: ${category.name}", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        confirmButton = {
-            Button(enabled = !busy && (!special || name.isNotBlank()), onClick = {
-                busy = true
-                val chosen = if (special) category else roomCategories.random()
-                val roomName = if (special) name.trim() else chosen.name
-                val roomId = db.collection("rooms").document().id
-                val roomCapacity = if (special) capacity else listOf(3, 4).random()
-                val data = hashMapOf<String, Any>(
-                    "name" to roomName, "category" to chosen.name, "color" to chosen.color,
-                    "type" to if (special) "special" else "normal",
-                    "capacity" to roomCapacity,
-                    "ownerId" to uid, "ownerName" to ownerName,
-                    "memberIds" to listOf(uid), "isActive" to true,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                db.collection("rooms").document(roomId).set(data).addOnSuccessListener {
-                    onCreated(AlphaRoom(roomId, roomName, chosen.name, chosen.color, if (special) "special" else "normal", roomCapacity, listOf(uid), uid))
-                }.addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda oluşturulamadı.") }
-            }) { Text(if (busy) "Oluşturuluyor..." else "Oluştur") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Vazgeç") } }
-    )
-}
-
-@Composable
 private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack: () -> Unit, onError: (String) -> Unit) {
     val db = remember { FirebaseFirestore.getInstance() }
     var current by remember { mutableStateOf(room) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Bu oda çevrimiçi olarak Firebase'e kayıtlıdır. Ses bağlantısı ayrıca kurulmalıdır.") }
+    var chatText by remember { mutableStateOf("") }
+    var chatMessages by remember { mutableStateOf<List<AlphaRoomMessage>>(emptyList()) }
+    var chatError by remember { mutableStateOf("") }
+    var confirmCloseRoom by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Oda sohbeti aktif. Canlı ses bağlantısı sonraki aşamada eklenecek.") }
     DisposableEffect(room.id) {
         val registration = db.collection("rooms").document(room.id).addSnapshotListener { snapshot, error ->
             if (error != null) onError(error.localizedMessage ?: "Oda güncellenemedi.")
@@ -312,23 +276,93 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
         onDispose { registration.remove() }
     }
     val joined = current.members.contains(uid)
+    DisposableEffect(room.id, joined) {
+        if (!joined) {
+            chatMessages = emptyList()
+            onDispose { }
+        } else {
+            val registration = db.collection("rooms").document(room.id).collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING).limit(50)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) chatError = error.localizedMessage ?: "Sohbet yüklenemedi."
+                    else chatMessages = snapshot?.documents?.map { doc ->
+                        AlphaRoomMessage(doc.id, doc.getString("senderId") ?: "",
+                            doc.getString("senderName") ?: "Kullanıcı", doc.getString("text") ?: "")
+                    } ?: emptyList()
+                }
+            onDispose { registration.remove() }
+        }
+    }
+    if (confirmCloseRoom) {
+        AlertDialog(
+            onDismissRequest = { confirmCloseRoom = false },
+            containerColor = AlphaPanel,
+            title = { Text("Odayı kapat?", color = AlphaText) },
+            text = { Text("Bu oda ve oda sohbeti listeden kaldırılacak. Bu işlem geri alınamaz.", color = AlphaMuted) },
+            confirmButton = {
+                Button(onClick = {
+                    confirmCloseRoom = false
+                    busy = true
+                    db.collection("rooms").document(room.id).delete()
+                        .addOnSuccessListener { onBack() }
+                        .addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda kapatılamadı.") }
+                }, enabled = !busy) { Text("Odayı kapat") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCloseRoom = false }) { Text("Vazgeç") } }
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = AlphaText) }
             Text(current.name, color = AlphaText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(120.dp).background(current.tint, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(92.dp).background(current.tint, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(30.dp))
                 Text(current.category, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
-        Text("ODADAKİ KULLANICILAR  ${current.members.size}/${current.capacity}", color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        Text("ODADAKİ KULLANICILAR  ${current.members.size}/${current.capacity}", color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp, bottom = 4.dp))
         current.members.forEach { member ->
-            Text(if (member == uid) "Sen (oda sahibi/üye)" else "Üye • ${member.take(8)}", color = AlphaText, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp))
+            Text(if (member == uid) "Sen (oda sahibi/üye)" else "Üye • ${member.take(8)}", color = AlphaText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 3.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(status, color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        Divider(color = AlphaMuted.copy(alpha = .2f), modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        Text("ODA SOHBETİ", color = AlphaPurple, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+        if (!joined) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Mesajları görmek ve yazmak için önce odaya katıl.", color = AlphaMuted, fontSize = 12.sp)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(chatMessages, key = { it.id }) { message ->
+                    Column(Modifier.fillMaxWidth().background(AlphaPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        Text(if (message.senderId == uid) "Sen" else message.senderName, color = AlphaPurple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(message.text, color = AlphaText, fontSize = 13.sp)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = chatText, onValueChange = { chatText = it.take(500) }, modifier = Modifier.weight(1f), placeholder = { Text("Odaya mesaj yaz...") }, singleLine = true)
+                Spacer(Modifier.width(8.dp))
+                Button(enabled = chatText.isNotBlank(), onClick = {
+                    val text = chatText.trim()
+                    if (text.isNotEmpty()) {
+                        chatText = ""
+                        db.collection("rooms").document(room.id).collection("messages").add(
+                            mapOf("senderId" to uid, "senderName" to displayName.substringBefore("@").take(32),
+                                "text" to text, "createdAt" to FieldValue.serverTimestamp())
+                        ).addOnFailureListener { chatError = it.localizedMessage ?: "Mesaj gönderilemedi." }
+                    }
+                }) { Text("Gönder") }
+            }
+        }
+        if (chatError.isNotBlank()) Text(chatError, color = Color(0xFFFF7777), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
+        Text(status, color = AlphaMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        if (current.ownerId == uid) {
+            TextButton(onClick = { confirmCloseRoom = true }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Odayı kapat", color = Color(0xFFFF7777))
+            }
+        }
         Button(
             onClick = {
                 busy = true
