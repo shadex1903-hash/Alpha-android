@@ -66,7 +66,6 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
                         microphoneOn = true
                         message = "Ses odasına bağlandın."
                     } catch (error: Throwable) {
-                        liveRoom?.release()
                         liveRoom = null
                         connected = false
                         microphoneOn = false
@@ -89,7 +88,7 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
         else message = "Sesli konuşmak için mikrofon izni gerekli."
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(liveRoom) {
         onDispose {
             liveRoom?.disconnect()
             liveRoom?.release()
@@ -112,7 +111,7 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (busy) "Bağlanıyor..." else "Sesli odaya katıl") }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(androidx.compose.ui.unit.dp(8)), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
                         val activeRoom = liveRoom ?: return@Button
@@ -131,8 +130,6 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
                 ) { Text(if (microphoneOn) "Mikrofonu kapat" else "Mikrofonu aç") }
                 OutlinedButton(
                     onClick = {
-                        liveRoom?.disconnect()
-                        liveRoom?.release()
                         liveRoom = null
                         connected = false
                         microphoneOn = false
