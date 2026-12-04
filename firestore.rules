@@ -76,9 +76,11 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
-      allow read: if signedIn()
-        && resource.data.participantIds is list
-        && resource.data.participantIds.hasAny([request.auth.uid]);
+      allow read: if signedIn() && (
+        resource == null
+        || (resource.data.participantIds is list
+          && resource.data.participantIds.hasAny([request.auth.uid]))
+      );
       allow create: if signedIn()
         && request.resource.data.participantIds is list
         && request.resource.data.participantIds.size() == 2
