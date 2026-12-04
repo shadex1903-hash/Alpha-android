@@ -324,7 +324,6 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
         }
         Spacer(Modifier.weight(1f))
         Text(status, color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
-        LiveVoiceControls(roomId = room.id, modifier = Modifier.padding(horizontal = 18.dp))
         Button(
             onClick = {
                 busy = true
