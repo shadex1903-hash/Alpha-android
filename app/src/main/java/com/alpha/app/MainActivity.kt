@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -159,6 +160,7 @@ private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
 
     Scaffold(
         containerColor = AlphaBg,
+        floatingActionButtonPosition = FabPosition.Start,
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreate = true }, containerColor = AlphaPurple, contentColor = Color.White) {
                 Icon(Icons.Default.Add, contentDescription = "Oda oluştur")
