@@ -123,7 +123,7 @@ private fun AuthPage(onAuth: (String, String, Boolean, (String?) -> Unit) -> Uni
 }
 
 @Composable
-private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
+fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
     val db = remember { FirebaseFirestore.getInstance() }
     var rooms by remember { mutableStateOf<List<AlphaRoom>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
