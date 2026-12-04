@@ -92,7 +92,6 @@ fun LiveVoiceControls(roomId: String, modifier: Modifier = Modifier) {
         onDispose {
             liveRoom?.disconnect()
             liveRoom?.release()
-            liveRoom = null
         }
     }
 
