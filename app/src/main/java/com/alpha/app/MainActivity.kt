@@ -85,7 +85,7 @@ private fun AlphaRoot() {
         if (user == null) AuthPage(onAuth = { email, password, create, done ->
             val task = if (create) auth.createUserWithEmailAndPassword(email, password) else auth.signInWithEmailAndPassword(email, password)
             task.addOnCompleteListener { result -> done(result.exception?.localizedMessage) }
-        }) else RoomsHome(user!!.uid, user!!.email ?: "ALPHA Kullanıcısı", onSignOut = { auth.signOut() })
+        }) else AlphaAppShell(user!!.uid, user!!.email ?: "ALPHA Kullanıcısı", onSignOut = { auth.signOut() })
     }
 }
 
