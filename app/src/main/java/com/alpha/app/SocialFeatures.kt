@@ -138,23 +138,73 @@ private fun DiscoverUsersScreen(uid: String, db: FirebaseFirestore) {
 @Composable
 private fun FriendRequestsScreen(uid: String, db: FirebaseFirestore) {
     var incoming by remember { mutableStateOf<List<Pair<String, PublicUser>>>(emptyList()) }
-    var outgoing by remember { mutableStateOf<List<Pair<String, PublicUser>>>(emptyList()) }
+    var friends by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
+    var outgoing by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
     var message by remember { mutableStateOf("") }
 
     DisposableEffect(uid) {
         val registrations = mutableListOf<ListenerRegistration>()
-        registrations += db.collection("friendRequests").whereEqualTo("toUid", uid).whereEqualTo("status", "pending")
+        fun loadUsers(userIds: Set<String>, onLoaded: (List<PublicUser>) -> Unit) {
+            if (userIds.isEmpty()) { onLoaded(emptyList()); return }
+            val loaded = mutableListOf<PublicUser>()
+            var remaining = userIds.size
+            userIds.forEach { otherUid ->
+                db.collection("users").document(otherUid).get()
+                    .addOnSuccessListener { d ->
+                        loaded += PublicUser(
+                            otherUid,
+                            d.getString("displayName") ?: "ALPHA Kullanıcısı",
+                            d.getString("username") ?: "kullanıcı",
+                            d.getString("bio") ?: ""
+                        )
+                    }
+                    .addOnCompleteListener {
+                        remaining--
+                        if (remaining == 0) onLoaded(loaded.sortedBy { it.username.lowercase() })
+                    }
+            }
+        }
+
+        registrations += db.collection("friendRequests")
+            .whereEqualTo("toUid", uid).whereEqualTo("status", "pending")
             .addSnapshotListener { snap, err ->
                 if (err != null) message = err.localizedMessage ?: "İstekler yüklenemedi."
-                else incoming = snap?.documents?.map { d ->
-                    d.id to PublicUser(d.getString("fromUid") ?: "", "Kullanıcı", "kullanıcı", "")
-                } ?: emptyList()
+                else {
+                    val docs = snap?.documents.orEmpty()
+                    loadUsers(docs.mapNotNull { it.getString("fromUid") }.toSet()) { users ->
+                        val byId = users.associateBy { it.uid }
+                        incoming = docs.mapNotNull { d ->
+                            val from = d.getString("fromUid") ?: return@mapNotNull null
+                            byId[from]?.let { d.id to it }
+                        }
+                    }
+                }
             }
-        registrations += db.collection("friendRequests").whereEqualTo("fromUid", uid).whereEqualTo("status", "accepted")
+
+        fun refreshFriends() {
+            val acceptedIn = db.collection("friendRequests")
+                .whereEqualTo("toUid", uid).whereEqualTo("status", "accepted")
+            val acceptedOut = db.collection("friendRequests")
+                .whereEqualTo("fromUid", uid).whereEqualTo("status", "accepted")
+            acceptedIn.get().addOnSuccessListener { a ->
+                acceptedOut.get().addOnSuccessListener { b ->
+                    val ids = (a.documents.mapNotNull { it.getString("fromUid") } +
+                        b.documents.mapNotNull { it.getString("toUid") }).toSet()
+                    loadUsers(ids) { friends = it }
+                }
+            }
+        }
+        registrations += db.collection("friendRequests")
+            .whereEqualTo("toUid", uid).whereEqualTo("status", "accepted")
+            .addSnapshotListener { _, _ -> refreshFriends() }
+        registrations += db.collection("friendRequests")
+            .whereEqualTo("fromUid", uid).whereEqualTo("status", "accepted")
+            .addSnapshotListener { _, _ -> refreshFriends() }
+        registrations += db.collection("friendRequests")
+            .whereEqualTo("fromUid", uid).whereEqualTo("status", "pending")
             .addSnapshotListener { snap, _ ->
-                outgoing = snap?.documents?.map { d ->
-                    d.id to PublicUser(d.getString("toUid") ?: "", "Arkadaş", "arkadaş", "")
-                } ?: emptyList()
+                val ids = snap?.documents?.mapNotNull { it.getString("toUid") }?.toSet().orEmpty()
+                loadUsers(ids) { outgoing = it }
             }
         onDispose { registrations.forEach { it.remove() } }
     }
@@ -163,10 +213,13 @@ private fun FriendRequestsScreen(uid: String, db: FirebaseFirestore) {
         Text("Arkadaşlar", color = SocialText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("Gelen istekler", color = SocialMuted, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         if (incoming.isEmpty()) Text("Bekleyen arkadaşlık isteği yok.", color = SocialMuted)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 260.dp)) {
             items(incoming, key = { it.first }) { item ->
                 Row(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.second.uid.take(10), color = SocialText, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.second.name, color = SocialText, fontWeight = FontWeight.Bold)
+                        Text("@${item.second.username}", color = SocialPurple, fontSize = 12.sp)
+                    }
                     Button(onClick = {
                         db.collection("friendRequests").document(item.first).update("status", "accepted")
                             .addOnSuccessListener { message = "Arkadaşlık isteği kabul edildi." }
@@ -175,9 +228,21 @@ private fun FriendRequestsScreen(uid: String, db: FirebaseFirestore) {
                 }
             }
         }
+        Text("Arkadaşların", color = SocialMuted, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        if (friends.isEmpty()) Text("Henüz arkadaşın yok.", color = SocialMuted)
+        friends.forEach { user ->
+            Row(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text(user.name, color = SocialText, fontWeight = FontWeight.Bold)
+                    Text("@${user.username}", color = SocialPurple, fontSize = 12.sp)
+                    if (user.bio.isNotBlank()) Text(user.bio, color = SocialMuted, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         if (outgoing.isNotEmpty()) {
-            Text("Arkadaşların", color = SocialMuted, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-            outgoing.forEach { (id, user) -> Text("• ${user.uid.take(12)}", color = SocialText, modifier = Modifier.padding(6.dp)) }
+            Text("Gönderilen istekler", color = SocialMuted, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            outgoing.forEach { user -> Text("@${user.username} • Bekliyor", color = SocialText, fontSize = 12.sp) }
         }
         if (message.isNotBlank()) Text(message, color = SocialPurple, modifier = Modifier.padding(top = 8.dp))
     }
