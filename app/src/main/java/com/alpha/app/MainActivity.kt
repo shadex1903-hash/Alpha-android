@@ -131,6 +131,7 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<AlphaRoom?>(null) }
     var specialTab by remember { mutableStateOf(false) }
+    var creatingRoom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
     DisposableEffect(db) {
@@ -164,6 +165,8 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
         floatingActionButtonPosition = FabPosition.Start,
         floatingActionButton = {
             FloatingActionButton(onClick = {
+                if (creatingRoom) return@FloatingActionButton
+                creatingRoom = true
                 val names = listOf("Gece Sohbeti", "Mor Dünya", "Yeni Tanışmalar", "Sonsuz Muhabbet", "Kahve Molası", "Rastgele Sohbet", "Yıldızlar Altında", "Günün Konusu", "Müzik Köşesi", "Dost Meclisi")
                 val chosen = roomCategories.random()
                 val roomName = names.random() + " " + (100..999).random()
@@ -179,11 +182,17 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
                 error = ""
                 roomRef.set(roomData)
                     .addOnSuccessListener {
+                        creatingRoom = false
                         selected = AlphaRoom(roomRef.id, roomName, chosen.name, chosen.color, roomType, capacity, listOf(uid), uid)
                     }
-                    .addOnFailureListener { ex -> error = "Oda oluşturulamadı: " + (ex.localizedMessage ?: "izin hatası") }
+                    .addOnFailureListener { ex ->
+                        creatingRoom = false
+                        val code = (ex as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name ?: "UNKNOWN"
+                        error = "Oda oluşturulamadı ($code): " + (ex.localizedMessage ?: "Bilinmeyen hata")
+                    }
             }, containerColor = AlphaPurple, contentColor = Color.White) {
-                Icon(Icons.Default.Add, contentDescription = "Rastgele oda oluştur")
+                if (creatingRoom) CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Add, contentDescription = "Rastgele oda oluştur")
             }
         }
     ) { padding ->
