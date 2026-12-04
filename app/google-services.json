@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "753548965626",
+    "project_id": "alpha-86532",
+    "storage_bucket": "alpha-86532.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:753548965626:android:db13cfb11f6dd87957bb43",
+        "android_client_info": {
+          "package_name": "com.alpha.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAH391uzQsF90BHz4rcfM_n0etaNm5EJkw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
