@@ -1,13 +1,16 @@
 # ALPHA Android
 
-Başlangıç Android projesi. Kotlin + Jetpack Compose kullanır.
+Kotlin + Jetpack Compose ile hazırlanmış mor-siyah sosyal sesli oda arayüzü.
 
 ## APK oluşturma
-1. Bu klasörün tamamını GitHub deposunun kök dizinine yükleyin.
-2. GitHub'da **Actions** sekmesine girin.
-3. **Build ALPHA APK** iş akışını açın.
-4. **Run workflow** düğmesine basın.
-5. Tamamlandığında iş çalıştırmasının altındaki **Artifacts** bölümünden `ALPHA-debug-APK` dosyasını indirin.
-6. ZIP'i telefonda açıp `app-debug.apk` dosyasını kurun.
+GitHub Actions sekmesinden **Build ALPHA APK** iş akışını çalıştırın. Başarılı çalışmanın Artifacts bölümünden **ALPHA-debug-APK** dosyasını indirin.
 
-Bu sürüm yalnızca başlangıç arayüzü ve APK derleme hattıdır. Gerçek zamanlı sesli sohbet, hesap sistemi, sunucu bağlantısı ve tam BlindID referans tasarımı henüz eklenmemiştir.
+## Bu sürümde
+- Yatay kaydırmalı oda kartları ve grup keşfi
+- Bireysel kullanıcı arama ve günlük hak göstergeleri
+- Profil, altın/kristal bakiyesi ve Plus tanıtımı
+- ALPHA özel uygulama simgesi
+- Yerel demo ses odası, bireysel sayaç, süre uzatma ve dinleyiciye düşme/yeniden sese çıkma
+
+## Önemli
+Bu sürüm ön yüz prototipidir. Gerçek çok kullanıcılı ses aktarımı, hesap sistemi, sunucu tarafında sayaç ve günlük hak yönetimi, kalıcı cüzdan, hediye gönderimi, gerçek ödeme ve moderasyon için ayrıca backend ve servis entegrasyonları gerekir. Demo butonları gerçek para veya gerçek kullanıcı işlemi yapmaz.
