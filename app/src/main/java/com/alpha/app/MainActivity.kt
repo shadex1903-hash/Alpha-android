@@ -130,7 +130,6 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
     var rooms by remember { mutableStateOf<List<AlphaRoom>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<AlphaRoom?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
     var specialTab by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -164,8 +163,27 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
         containerColor = AlphaBg,
         floatingActionButtonPosition = FabPosition.Start,
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreate = true }, containerColor = AlphaPurple, contentColor = Color.White) {
-                Icon(Icons.Default.Add, contentDescription = "Oda oluştur")
+            FloatingActionButton(onClick = {
+                val names = listOf("Gece Sohbeti", "Mor Dünya", "Yeni Tanışmalar", "Sonsuz Muhabbet", "Kahve Molası", "Rastgele Sohbet", "Yıldızlar Altında", "Günün Konusu", "Müzik Köşesi", "Dost Meclisi")
+                val chosen = roomCategories.random()
+                val roomName = names.random() + " " + (100..999).random()
+                val capacity = listOf(3, 4).random()
+                val roomRef = db.collection("rooms").document()
+                val roomType = if (specialTab) "special" else "normal"
+                val roomData = hashMapOf<String, Any>(
+                    "name" to roomName, "category" to chosen.name, "color" to chosen.color,
+                    "type" to roomType, "capacity" to capacity, "ownerId" to uid,
+                    "ownerName" to displayName.take(32), "memberIds" to listOf(uid),
+                    "isActive" to true, "createdAt" to FieldValue.serverTimestamp()
+                )
+                error = ""
+                roomRef.set(roomData)
+                    .addOnSuccessListener {
+                        selected = AlphaRoom(roomRef.id, roomName, chosen.name, chosen.color, roomType, capacity, listOf(uid), uid)
+                    }
+                    .addOnFailureListener { ex -> error = "Oda oluşturulamadı: " + (ex.localizedMessage ?: "izin hatası") }
+            }, containerColor = AlphaPurple, contentColor = Color.White) {
+                Icon(Icons.Default.Add, contentDescription = "Rastgele oda oluştur")
             }
         }
     ) { padding ->
@@ -206,12 +224,7 @@ fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
         }
     }
 
-    if (showCreate) CreateRoomDialog(
-        special = specialTab, uid = uid, ownerName = displayName, db = db,
-        onDismiss = { showCreate = false },
-        onCreated = { showCreate = false; selected = it },
-        onError = { error = it }
-    )
+
 }
 
 @Composable
@@ -228,65 +241,6 @@ private fun RoomCard(room: AlphaRoom, onClick: () -> Unit) {
         }
         Text("KATIL", color = AlphaPurple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
-}
-
-@Composable
-private fun CreateRoomDialog(
-    special: Boolean, uid: String, ownerName: String, db: FirebaseFirestore,
-    onDismiss: () -> Unit, onCreated: (AlphaRoom) -> Unit, onError: (String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(roomCategories.first()) }
-    var capacity by remember { mutableIntStateOf(4) }
-    var busy by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = AlphaPanel,
-        title = { Text(if (special) "Özel oda oluştur" else "Oda oluştur", color = AlphaText, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(32) }, label = { Text("Oda adı") }, singleLine = true)
-                Text("Oda kategorisi", color = AlphaMuted, fontSize = 12.sp)
-                roomCategories.forEach { item ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (category == item) item.tint.copy(alpha = .18f) else Color.Transparent).clickable { category = item }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(13.dp).background(item.tint, CircleShape))
-                        Spacer(Modifier.width(9.dp))
-                        Text(item.name, color = AlphaText)
-                    }
-                }
-                Text("Kapasite", color = AlphaMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(3, 4, 5, 6, 8, 10).forEach { n ->
-                        FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text(n.toString()) })
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(38.dp).background(category.tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Text(category.name, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        confirmButton = {
-            Button(enabled = !busy && name.isNotBlank(), onClick = {
-                busy = true
-                val chosen = category
-                val roomName = name.trim()
-                val roomId = db.collection("rooms").document().id
-                val roomCapacity = capacity
-                val data = hashMapOf<String, Any>(
-                    "name" to roomName, "category" to chosen.name, "color" to chosen.color,
-                    "type" to if (special) "special" else "normal",
-                    "capacity" to roomCapacity,
-                    "ownerId" to uid, "ownerName" to ownerName,
-                    "memberIds" to listOf(uid), "isActive" to true,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                db.collection("rooms").document(roomId).set(data).addOnSuccessListener {
-                    onCreated(AlphaRoom(roomId, roomName, chosen.name, chosen.color, if (special) "special" else "normal", roomCapacity, listOf(uid), uid))
-                }.addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda oluşturulamadı.") }
-            }) { Text(if (busy) "Oluşturuluyor..." else "Oluştur") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Vazgeç") } }
-    )
 }
 
 @Composable
