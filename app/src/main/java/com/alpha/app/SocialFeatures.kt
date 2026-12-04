@@ -124,20 +124,15 @@ private fun DiscoverUsersScreen(uid: String, db: FirebaseFirestore) {
                     }
                     Button(onClick = {
                         val requestId = "${uid}_${user.uid}"
-                        val requestRef = db.collection("friendRequests").document(requestId)
-                        val reverseRef = db.collection("friendRequests").document("${user.uid}_${uid}")
-                        db.runTransaction { tx ->
-                            val existing = tx.get(requestRef)
-                            val reverse = tx.get(reverseRef)
-                            if (existing.exists() || reverse.exists()) {
-                                throw IllegalStateException("Bu kullanıcıya zaten istek gönderdin veya zaten arkadaşsınız.")
-                            }
-                            tx.set(requestRef, mapOf(
-                                "fromUid" to uid, "toUid" to user.uid,
-                                "status" to "pending", "createdAt" to FieldValue.serverTimestamp()
-                            ))
-                        }.addOnSuccessListener { message = "Arkadaşlık isteği gönderildi." }
-                            .addOnFailureListener { message = it.localizedMessage ?: "İstek gönderilemedi." }
+                        val data = mapOf(
+                            "fromUid" to uid, "toUid" to user.uid,
+                            "status" to "pending", "createdAt" to FieldValue.serverTimestamp()
+                        )
+                        // The deterministic document ID plus Firestore rules prevents overwriting
+                        // an existing pending or accepted request.
+                        db.collection("friendRequests").document(requestId).set(data)
+                            .addOnSuccessListener { message = "Arkadaşlık isteği gönderildi." }
+                            .addOnFailureListener { message = "İstek zaten mevcut veya gönderilemedi." }
                     }) { Text("Ekle") }
                 }
             }
