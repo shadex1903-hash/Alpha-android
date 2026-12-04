@@ -240,41 +240,36 @@ private fun CreateRoomDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = AlphaPanel,
-        title = { Text(if (special) "Özel oda oluştur" else "Rastgele oda oluştur", color = AlphaText, fontWeight = FontWeight.Bold) },
+        title = { Text(if (special) "Özel oda oluştur" else "Oda oluştur", color = AlphaText, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (special) {
-                    OutlinedTextField(name, { name = it.take(32) }, label = { Text("Oda adı") }, singleLine = true)
-                    Text("Oda kategorisi", color = AlphaMuted, fontSize = 12.sp)
-                    roomCategories.forEach { item ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (category == item) item.tint.copy(alpha = .18f) else Color.Transparent).clickable { category = item }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(13.dp).background(item.tint, CircleShape))
-                            Spacer(Modifier.width(9.dp))
-                            Text(item.name, color = AlphaText)
-                        }
+                OutlinedTextField(name, { name = it.take(32) }, label = { Text("Oda adı") }, singleLine = true)
+                Text("Oda kategorisi", color = AlphaMuted, fontSize = 12.sp)
+                roomCategories.forEach { item ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (category == item) item.tint.copy(alpha = .18f) else Color.Transparent).clickable { category = item }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(13.dp).background(item.tint, CircleShape))
+                        Spacer(Modifier.width(9.dp))
+                        Text(item.name, color = AlphaText)
                     }
-                    Text("Kapasite", color = AlphaMuted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(3, 4, 5, 6, 8, 10).forEach { n ->
-                            FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text(n.toString()) })
-                        }
+                }
+                Text("Kapasite", color = AlphaMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(3, 4, 5, 6, 8, 10).forEach { n ->
+                        FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text(n.toString()) })
                     }
-                } else {
-                    Text("Sistem rastgele bir başlık ve renk seçecek. Oda kapasitesi 3 veya 4 kişi olacak.", color = AlphaMuted)
-                    Text("Kapasite otomatik olarak 3 veya 4 kişi seçilir.", color = AlphaMuted, fontSize = 12.sp)
                 }
                 Box(Modifier.fillMaxWidth().height(38.dp).background(category.tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Text(if (special) category.name else "Rastgele renk: ${category.name}", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(category.name, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !busy && (!special || name.isNotBlank()), onClick = {
+            Button(enabled = !busy && name.isNotBlank(), onClick = {
                 busy = true
-                val chosen = if (special) category else roomCategories.random()
-                val roomName = if (special) name.trim() else chosen.name
+                val chosen = category
+                val roomName = name.trim()
                 val roomId = db.collection("rooms").document().id
-                val roomCapacity = if (special) capacity else listOf(3, 4).random()
+                val roomCapacity = capacity
                 val data = hashMapOf<String, Any>(
                     "name" to roomName, "category" to chosen.name, "color" to chosen.color,
                     "type" to if (special) "special" else "normal",
