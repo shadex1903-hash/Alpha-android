@@ -4,368 +4,350 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 
-private val Bg = Color(0xFF09070F)
-private val Panel = Color(0xFF171222)
-private val Purple = Color(0xFF9B55F5)
-private val Muted = Color(0xFFAAA1B8)
-private val White = Color(0xFFF8F5FF)
-private val Gold = Color(0xFFFFC857)
+private val AlphaBg = Color(0xFF09070F)
+private val AlphaPanel = Color(0xFF171222)
+private val AlphaPurple = Color(0xFF9B55F5)
+private val AlphaText = Color(0xFFF8F5FF)
+private val AlphaMuted = Color(0xFFAAA1B8)
 
-private data class Room(val name: String, val people: Int, val speakers: Int, val tint: Color)
-private data class Group(val name: String, val members: Int, val live: Boolean, val tint: Color)
-private data class Person(val name: String, val id: String, val plus: Boolean = false)
-
-private val rooms = listOf(
-    Room("Vampir Köylü", 48, 6, Color(0xFF6937A8)),
-    Room("Gece Muhabbeti", 32, 4, Color(0xFF38317C)),
-    Room("Müzik Keyfi", 21, 3, Color(0xFF843A91)),
-    Room("Dertleşme Köşesi", 17, 2, Color(0xFF593A83)),
-    Room("Oyun Meydanı", 26, 5, Color(0xFF35548B))
+private data class RoomCategory(val name: String, val color: String) {
+    val tint: Color get() = runCatching { Color(android.graphics.Color.parseColor(color)) }.getOrDefault(AlphaPurple)
+}
+private val roomCategories = listOf(
+    RoomCategory("Sohbet", "#8B5CF6"),
+    RoomCategory("Ortaya Karışık", "#E879F9"),
+    RoomCategory("Şarkı Söyle", "#F472B6"),
+    RoomCategory("Oyun", "#60A5FA"),
+    RoomCategory("Dertleşme", "#34D399"),
+    RoomCategory("Flört", "#FB7185"),
+    RoomCategory("Gece Muhabbeti", "#F59E0B")
 )
-private val groups = listOf(
-    Group("ALPHA Ailesi", 1280, true, Color(0xFF6036A8)),
-    Group("Gece Tayfası", 342, true, Color(0xFF3E397F)),
-    Group("Oyuncular Kulübü", 216, false, Color(0xFF79429B)),
-    Group("Müzik Sevenler", 184, true, Color(0xFF354F8B))
-)
-private val people = listOf(
-    Person("Lagertha", "@lagertha", true), Person("Ragnar", "@ragnar_01"),
-    Person("Shadow", "@shadow"), Person("Mila", "@mila", true),
-    Person("NoMercy", "@nomercy"), Person("Arya", "@arya")
-)
+private data class AlphaRoom(
+    val id: String, val name: String, val category: String, val color: String,
+    val type: String, val capacity: Int, val members: List<String>, val ownerId: String
+) {
+    val tint: Color get() = runCatching { Color(android.graphics.Color.parseColor(color)) }.getOrDefault(AlphaPurple)
+    val isSpecial: Boolean get() = type == "special"
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { AlphaApp() }
+        setContent { AlphaTheme { AlphaRoot() } }
     }
 }
 
 @Composable
-private fun AlphaApp() {
-    var tab by remember { mutableIntStateOf(0) }
-    var room by remember { mutableStateOf<Room?>(null) }
-    var plus by remember { mutableStateOf(false) }
-    var gold by remember { mutableIntStateOf(250) }
-    var crystals by remember { mutableIntStateOf(80) }
-    var extensions by remember { mutableIntStateOf(0) }
-    var friends by remember { mutableIntStateOf(0) }
-    var groupJoins by remember { mutableIntStateOf(0) }
+private fun AlphaTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = AlphaPurple, background = AlphaBg, surface = AlphaPanel), content = content)
+}
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
-        Surface(Modifier.fillMaxSize(), color = Bg) {
-            if (room != null) {
-                VoiceRoom(room!!, plus, gold, { gold = it }, { room = null }, { extensions++ })
+@Composable
+private fun AlphaRoot() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    var user by remember { mutableStateOf(auth.currentUser) }
+    var authListener by remember { mutableStateOf<com.google.firebase.auth.FirebaseAuth.AuthStateListener?>(null) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { user = it.currentUser }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+    Surface(Modifier.fillMaxSize(), color = AlphaBg) {
+        if (user == null) AuthPage(onAuth = { email, password, create, done ->
+            val task = if (create) auth.createUserWithEmailAndPassword(email, password) else auth.signInWithEmailAndPassword(email, password)
+            task.addOnCompleteListener { result -> done(result.exception?.localizedMessage) }
+        }) else RoomsHome(user!!.uid, user!!.email ?: "ALPHA Kullanıcısı", onSignOut = { auth.signOut() })
+    }
+}
+
+@Composable
+private fun AuthPage(onAuth: (String, String, Boolean, (String?) -> Unit) -> Unit) {
+    var create by remember { mutableStateOf(true) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Text("ALPHA", color = AlphaPurple, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+        Text("Gerçek insanlarla, gerçek sohbet.", color = AlphaMuted)
+        Spacer(Modifier.height(28.dp))
+        Text(if (create) "Hesap oluştur" else "Giriş yap", color = AlphaText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(email, { email = it }, label = { Text("E-posta") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(password, { password = it }, label = { Text("Şifre (en az 6 karakter)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF7777), fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = {
+            error = ""
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() || password.length < 6) {
+                error = "Geçerli e-posta ve en az 6 karakterli şifre gir."
             } else {
-                Scaffold(
-                    containerColor = Bg,
-                    bottomBar = {
-                        NavigationBar(containerColor = Panel) {
-                            val names = listOf("Odalar", "Gruplar", "Ara", "Mesajlar", "Profil")
-                            val icons = listOf(Icons.Default.Mic, Icons.Default.Groups, Icons.Default.Search, Icons.Default.ChatBubble, Icons.Default.Person)
-                            names.forEachIndexed { i, name ->
-                                NavigationBarItem(
-                                    selected = tab == i,
-                                    onClick = { tab = i },
-                                    icon = { Icon(icons[i], contentDescription = name) },
-                                    label = { Text(name, fontSize = 10.sp) },
-                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Purple, selectedTextColor = White, indicatorColor = Purple.copy(alpha = .2f), unselectedIconColor = Muted, unselectedTextColor = Muted)
-                                )
-                            }
-                        }
-                    }
-                ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding)) {
-                        TopBar(gold, crystals, plus)
-                        when (tab) {
-                            0 -> RoomsPage { room = it }
-                            1 -> GroupsPage { g -> groupJoins++; room = Room(g.name, g.members, 4, g.tint) }
-                            2 -> PeoplePage(plus, extensions, friends, groupJoins) { friends++ }
-                            3 -> MessagesPage()
-                            else -> ProfilePage(plus, gold, crystals) { plus = true; gold += 100 }
-                        }
-                    }
-                }
+                busy = true
+                onAuth(email.trim(), password, create) { message -> busy = false; error = message ?: "" }
             }
+        }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Bekle..." else if (create) "Kayıt ol" else "Giriş yap") }
+        TextButton(onClick = { create = !create; error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(if (create) "Zaten hesabın var mı? Giriş yap" else "Hesabın yok mu? Kayıt ol")
         }
     }
 }
 
 @Composable
-private fun TopBar(gold: Int, crystals: Int, plus: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun RoomsHome(uid: String, displayName: String, onSignOut: () -> Unit) {
+    val db = remember { FirebaseFirestore.getInstance() }
+    var rooms by remember { mutableStateOf<List<AlphaRoom>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var selected by remember { mutableStateOf<AlphaRoom?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
+    var specialTab by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    DisposableEffect(db) {
+        var registration: ListenerRegistration? = null
+        registration = db.collection("rooms").whereEqualTo("isActive", true)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, exception ->
+                loading = false
+                if (exception != null) error = exception.localizedMessage ?: "Odalar yüklenemedi."
+                else rooms = snapshot?.documents?.mapNotNull { doc ->
+                    val d = doc.data ?: return@mapNotNull null
+                    AlphaRoom(
+                        doc.id, d["name"] as? String ?: "Sohbet",
+                        d["category"] as? String ?: "Sohbet", d["color"] as? String ?: "#8B5CF6",
+                        d["type"] as? String ?: "normal", (d["capacity"] as? Number)?.toInt() ?: 4,
+                        (d["memberIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+                        d["ownerId"] as? String ?: ""
+                    )
+                } ?: emptyList()
+            }
+        onDispose { registration?.remove() }
+    }
+
+    if (selected != null) {
+        RoomDetail(selected!!, uid, displayName, onBack = { selected = null }, onError = { error = it })
+        return
+    }
+
+    Scaffold(
+        containerColor = AlphaBg,
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showCreate = true }, containerColor = AlphaPurple, contentColor = Color.White) {
+                Icon(Icons.Default.Add, contentDescription = "Oda oluştur")
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ALPHA", color = AlphaPurple, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("Merhaba, ${displayName.substringBefore("@")}", color = AlphaMuted, fontSize = 12.sp)
+                }
+                IconButton(onClick = onSignOut) { Icon(Icons.Default.Person, contentDescription = "Çıkış yap", tint = AlphaMuted) }
+            }
+            Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().background(AlphaPanel, RoundedCornerShape(14.dp)).padding(4.dp)) {
+                listOf("Odalar", "Özel Odalar").forEachIndexed { index, label ->
+                    val active = specialTab == (index == 1)
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (active) AlphaPurple else Color.Transparent).clickable { specialTab = index == 1 }.padding(12.dp), contentAlignment = Alignment.Center) {
+                        Text(label, color = AlphaText, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Text(if (specialTab) "Kullanıcıların oluşturduğu özel odalar" else "Topluluğa açık canlı odalar", color = AlphaMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF7777), modifier = Modifier.padding(horizontal = 18.dp))
+            val visibleRooms = rooms.filter { it.isSpecial == specialTab }
+            when {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AlphaPurple) }
+                visibleRooms.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Groups, null, tint = AlphaPurple, modifier = Modifier.size(52.dp))
+                        Text("Henüz oda yok", color = AlphaText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("+ düğmesine basarak ilk odayı oluştur.", color = AlphaMuted, fontSize = 12.sp)
+                    }
+                }
+                else -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(visibleRooms, key = { it.id }) { room ->
+                        RoomCard(room) { selected = room }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreate) CreateRoomDialog(
+        special = specialTab, uid = uid, ownerName = displayName, db = db,
+        onDismiss = { showCreate = false },
+        onCreated = { showCreate = false; selected = it },
+        onError = { error = it }
+    )
+}
+
+@Composable
+private fun RoomCard(room: AlphaRoom, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AlphaPanel).clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(58.dp).background(room.tint, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("ALPHA", color = Purple, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-            Text("Sesin burada başlar", color = Muted, fontSize = 11.sp)
+            Text(room.name, color = AlphaText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(room.category, color = room.tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("${room.members.size}/${room.capacity} kişi", color = AlphaMuted, fontSize = 11.sp)
         }
-        if (plus) Text("✦ PLUS", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
-        Text("✦ " + gold, color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.background(Panel, CircleShape).padding(9.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("◆ " + crystals, color = Color(0xFF65C9FF), fontWeight = FontWeight.Bold, modifier = Modifier.background(Panel, CircleShape).padding(9.dp))
+        Text("KATIL", color = AlphaPurple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun RoomsPage(join: (Room) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
-        item {
-            Column(Modifier.padding(horizontal = 18.dp)) {
-                Text("Canlı odalar", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Sana uygun bir sohbete katıl", color = Muted, fontSize = 13.sp)
-                Spacer(Modifier.height(15.dp))
-                Text("Şu an yayında", color = White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(rooms) { r ->
-                    Column(Modifier.width(255.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(r.tint, Panel))).clickable { join(r) }) {
-                        Box(Modifier.fillMaxWidth().height(135.dp).padding(14.dp)) {
-                            Text("● CANLI", color = White, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopStart))
-                            Icon(Icons.Default.GraphicEq, null, tint = White.copy(alpha = .8f), modifier = Modifier.size(60.dp).align(Alignment.Center))
-                        }
-                        Column(Modifier.fillMaxWidth().background(Panel).padding(14.dp)) {
-                            Text(r.name, color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            Text("Sesli sohbet • Herkese açık", color = Muted, fontSize = 11.sp)
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Headphones, null, tint = Muted, modifier = Modifier.size(15.dp))
-                                Text(" " + r.people + " kişi", color = Muted, fontSize = 11.sp)
-                                Spacer(Modifier.width(10.dp))
-                                Icon(Icons.Default.Mic, null, tint = Purple, modifier = Modifier.size(15.dp))
-                                Text(" " + r.speakers + " konuşmacı", color = Muted, fontSize = 11.sp)
-                            }
+private fun CreateRoomDialog(
+    special: Boolean, uid: String, ownerName: String, db: FirebaseFirestore,
+    onDismiss: () -> Unit, onCreated: (AlphaRoom) -> Unit, onError: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(roomCategories.first()) }
+    var capacity by remember { mutableIntStateOf(4) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = AlphaPanel,
+        title = { Text(if (special) "Özel oda oluştur" else "Rastgele oda oluştur", color = AlphaText, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (special) {
+                    OutlinedTextField(name, { name = it.take(32) }, label = { Text("Oda adı") }, singleLine = true)
+                    Text("Oda kategorisi", color = AlphaMuted, fontSize = 12.sp)
+                    roomCategories.forEach { item ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (category == item) item.tint.copy(alpha = .18f) else Color.Transparent).clickable { category = item }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(13.dp).background(item.tint, CircleShape))
+                            Spacer(Modifier.width(9.dp))
+                            Text(item.name, color = AlphaText)
                         }
                     }
-                }
-            }
-        }
-        item {
-            Column(Modifier.padding(18.dp)) {
-                Text("Öne çıkan odalar", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                rooms.drop(1).forEach { r ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 9.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { join(r) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)).background(r.tint), contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = White) }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) { Text(r.name, color = White, fontWeight = FontWeight.Bold); Text(r.people.toString() + " kişi içeride", color = Muted, fontSize = 11.sp) }
-                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                    Text("Kapasite", color = AlphaMuted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3, 4, 5, 6, 8, 10).forEach { n ->
+                            FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text(n.toString()) })
+                        }
+                    }
+                } else {
+                    Text("Sistem rastgele bir başlık ve renk seçecek. Oda kapasitesi 3 veya 4 kişi olacak.", color = AlphaMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3, 4).forEach { n -> FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text("$n kişi") }) }
                     }
                 }
-                PlusBanner()
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupsPage(join: (Group) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Gruplar", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text("Toplulukları keşfet ve birlikte konuş", color = Muted, fontSize = 13.sp) }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Keşfet", "Üyeliklerim", "Popüler").forEachIndexed { i, s -> Text(s, color = White, fontSize = 12.sp, modifier = Modifier.background(if (i == 0) Purple else Panel, CircleShape).padding(horizontal = 14.dp, vertical = 9.dp)) } } }
-        items(groups) { g ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable { join(g) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(62.dp).clip(RoundedCornerShape(16.dp)).background(g.tint), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = White, modifier = Modifier.size(30.dp)) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(g.name, color = White, fontWeight = FontWeight.Bold)
-                    Text(g.members.toString() + " üye", color = Muted, fontSize = 11.sp)
-                    Text(if (g.live) "Sesli sohbet canlı" else "Şu an sessiz", color = if (g.live) Color(0xFF68D99C) else Muted, fontSize = 10.sp)
+                Box(Modifier.fillMaxWidth().height(38.dp).background(category.tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Text(if (special) category.name else "Rastgele renk: ${category.name}", color = Color.White, fontWeight = FontWeight.Bold)
                 }
-                Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
-        }
-    }
+        },
+        confirmButton = {
+            Button(enabled = !busy && (!special || name.isNotBlank()), onClick = {
+                busy = true
+                val chosen = if (special) category else roomCategories.random()
+                val roomName = if (special) name.trim() else chosen.name
+                val roomId = db.collection("rooms").document().id
+                val data = hashMapOf<String, Any>(
+                    "name" to roomName, "category" to chosen.name, "color" to chosen.color,
+                    "type" to if (special) "special" else "normal",
+                    "capacity" to if (special) capacity else (if (capacity == 3) 3 else 4),
+                    "ownerId" to uid, "ownerName" to ownerName,
+                    "memberIds" to listOf(uid), "isActive" to true,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("rooms").document(roomId).set(data).addOnSuccessListener {
+                    onCreated(AlphaRoom(roomId, roomName, chosen.name, chosen.color, if (special) "special" else "normal", capacity, listOf(uid), uid))
+                }.addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda oluşturulamadı.") }
+            }) { Text(if (busy) "Oluşturuluyor..." else "Oluştur") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Vazgeç") } }
+    )
 }
 
 @Composable
-private fun PeoplePage(plus: Boolean, extensions: Int, friends: Int, groupJoins: Int, addFriend: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val extMax = if (plus) 30 else 15
-    val friendMax = if (plus) 10 else 5
-    val groupMax = if (plus) 30 else 15
-    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item {
-            Text("Kişiler", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Bireysel kullanıcıları bul", color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, tint = Muted)
-                Spacer(Modifier.width(9.dp))
-                BasicTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 14.sp), decorationBox = { inner -> if (query.isEmpty()) Text("Kullanıcı adı veya ID ara", color = Muted); inner() })
+private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack: () -> Unit, onError: (String) -> Unit) {
+    val db = remember { FirebaseFirestore.getInstance() }
+    var current by remember { mutableStateOf(room) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Bu oda çevrimiçi olarak Firebase'e kayıtlıdır. Ses bağlantısı ayrıca kurulmalıdır.") }
+    DisposableEffect(room.id) {
+        val registration = db.collection("rooms").document(room.id).addSnapshotListener { snapshot, error ->
+            if (error != null) onError(error.localizedMessage ?: "Oda güncellenemedi.")
+            else if (snapshot != null && snapshot.exists()) {
+                val d = snapshot.data ?: emptyMap()
+                current = AlphaRoom(room.id, d["name"] as? String ?: room.name, d["category"] as? String ?: room.category,
+                    d["color"] as? String ?: room.color, d["type"] as? String ?: room.type,
+                    (d["capacity"] as? Number)?.toInt() ?: room.capacity,
+                    (d["memberIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(), d["ownerId"] as? String ?: room.ownerId)
             }
         }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel).padding(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Günlük haklarım", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(if (plus) "PLUS" else "FREE", color = if (plus) Gold else Purple, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
-                Quota("Süre uzatma", extMax - extensions, extMax)
-                Quota("Arkadaş ekleme", friendMax - friends, friendMax)
-                Quota("Grup sesi", groupMax - groupJoins, groupMax)
-            }
-        }
-        item { Text("Önerilen kişiler", color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
-        items(people.filter { it.name.contains(query, true) || it.id.contains(query, true) }) { p ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(p.name)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) { Text(p.name + if (p.plus) " ✦ PLUS" else "", color = White, fontWeight = FontWeight.Bold); Text(p.id + " • Çevrimiçi", color = Muted, fontSize = 11.sp) }
-                OutlinedButton(onClick = addFriend, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) { Text("Ekle", fontSize = 11.sp) }
-            }
-        }
+        onDispose { registration.remove() }
     }
-}
-
-@Composable
-private fun Quota(name: String, left: Int, max: Int) {
-    Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-        Text(left.coerceAtLeast(0).toString() + " / " + max, color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun MessagesPage() {
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text("Mesajlar", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.ChatBubbleOutline, null, tint = Purple, modifier = Modifier.size(50.dp))
-                Text("Henüz mesajın yok", color = White, fontWeight = FontWeight.Bold)
-                Text("Arkadaşlarınla sohbet etmeye başla", color = Muted, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfilePage(plus: Boolean, gold: Int, crystals: Int, buyPlus: () -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF45216E), Panel))).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar("A", 62)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("ALPHA Kullanıcısı", color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("ID: 10000001", color = Muted, fontSize = 11.sp)
-                    Text(if (plus) "✦ PLUS ÜYESİ" else "Standart üyelik", color = if (plus) Gold else Purple, fontSize = 11.sp)
-                }
-                Icon(Icons.Default.Edit, null, tint = White)
-            }
-        }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) { Stat("Altın", gold.toString(), Gold, Modifier.weight(1f)); Stat("Kristal", crystals.toString(), Color(0xFF65C9FF), Modifier.weight(1f)); Stat("Seviye", "1", Purple, Modifier.weight(1f)) } }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF4A2477), Color(0xFF21142F)))).clickable { buyPlus() }.padding(16.dp)) {
-                Text("ALPHA PLUS", color = Gold, fontWeight = FontWeight.Black)
-                Text("500 saniye konuşma • 2 kat günlük hak", color = White, fontSize = 11.sp)
-                Text("Üyeliğe özel +100 altın", color = Color(0xFFE3C5FF), fontSize = 10.sp)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = buyPlus) { Text(if (plus) "Plus aktif" else "Plus'ı etkinleştir") }
-            }
-        }
-        item { listOf("Arkadaşlar", "Hediyelerim", "Rozetlerim", "Altın ve Kristal Mağazası", "Ayarlar").forEach { Text(it + "     ›", color = White, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Panel, RoundedCornerShape(13.dp)).padding(15.dp)) } }
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, color: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(Panel).padding(12.dp)) {
-        Text(value, color = White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text(label, color = color, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun PlusBanner() {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF35204E)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text("ALPHA PLUS", color = Gold, fontWeight = FontWeight.Black); Text("500 saniye • 2 kat günlük hak • +100 altın", color = White, fontSize = 10.sp) }
-        Icon(Icons.Default.WorkspacePremium, null, tint = Gold, modifier = Modifier.size(36.dp))
-    }
-}
-
-@Composable
-private fun VoiceRoom(room: Room, plus: Boolean, gold: Int, changeGold: (Int) -> Unit, back: () -> Unit, used: () -> Unit) {
-    var time by remember { mutableIntStateOf(if (plus) 500 else 300) }
-    var speaker by remember { mutableStateOf(true) }
-    var message by remember { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
-    LaunchedEffect(speaker, time) {
-        if (speaker && time > 0) { delay(1000); time-- }
-        else if (time == 0) { speaker = false; message = "Süren bitti. Dinleyicilere alındın." }
-    }
+    val joined = current.members.contains(uid)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = White) }
-            Column(Modifier.weight(1f)) { Text(room.name, color = White, fontWeight = FontWeight.Bold, fontSize = 18.sp); Text(room.people.toString() + " kişi • " + room.speakers + " konuşmacı", color = Muted, fontSize = 11.sp) }
-            Icon(Icons.Default.MoreVert, null, tint = White)
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = AlphaText) }
+            Text(current.name, color = AlphaText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(110.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(room.tint, Panel))), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.GraphicEq, null, tint = White, modifier = Modifier.size(34.dp)); Text("ALPHA canlı oda", color = White, fontWeight = FontWeight.Bold) }
-        }
-        Text("KONUŞMACILAR", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 20.dp, bottom = 10.dp))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.width(145.dp).clip(RoundedCornerShape(17.dp)).background(Panel).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box {
-                    Avatar("Sen", 52)
-                    Box(Modifier.align(Alignment.TopEnd)) {
-                        IconButton(onClick = { menu = true }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.MoreVert, null, tint = Muted) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Hediye gönder") }, onClick = { message = "Hediye paneli sunucu bağlantısı bekliyor."; menu = false })
-                            DropdownMenuItem(text = { Text("Süremi uzat") }, onClick = { if (gold >= 2) { changeGold(gold - 2); time += if (plus) 500 else 300; used(); message = "Süren uzatıldı." } else message = "Yeterli altın yok."; menu = false })
-                        }
-                    }
-                }
-                Text("Sen", color = White, fontWeight = FontWeight.Bold)
-                Text(if (speaker) formatTime(time) else "Dinleyici", color = if (speaker) Color(0xFF68D99C) else Muted, fontSize = 11.sp)
-            }
-            Column(Modifier.width(145.dp).clip(RoundedCornerShape(17.dp)).background(Panel).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar("Lagertha", 52); Text("Lagertha", color = White, fontWeight = FontWeight.Bold); Text("03:34", color = Color(0xFF68D99C), fontSize = 11.sp)
-                Text("⋮ Hediye / Süre", color = Muted, fontSize = 10.sp)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(120.dp).background(current.tint, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Text(current.category, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
-        Text("DİNLEYİCİLER", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 22.dp, bottom = 10.dp))
-        Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Avatar("M", 42); Avatar("R", 42); Avatar("S", 42); Avatar("+12", 42) }
+        Text("ODADAKİ KULLANICILAR  ${current.members.size}/${current.capacity}", color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        current.members.forEach { member ->
+            Text(if (member == uid) "Sen (oda sahibi/üye)" else "Üye • ${member.take(8)}", color = AlphaText, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp))
+        }
         Spacer(Modifier.weight(1f))
-        if (message.isNotEmpty()) Text(message, color = Color(0xFFC7A8F4), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp))
-        Row(Modifier.fillMaxWidth().background(Panel).padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text(if (speaker) "Kalan süre" else "Dinleyicisin", color = Muted, fontSize = 10.sp); Text(if (speaker) formatTime(time) else "Sınırsız", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-            if (speaker) {
-                Button(onClick = { if (gold >= 2) { changeGold(gold - 2); time += if (plus) 500 else 300; used(); message = "Süren uzatıldı." } else message = "Yeterli altın yok." }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("+" + (if (plus) 500 else 300) + " sn • 2 altın") }
-            } else {
-                Button(onClick = { speaker = true; time = if (plus) 500 else 300; message = "Ücretsiz olarak tekrar sese çıktın." }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Ücretsiz sese çık") }
-            }
-        }
+        Text(status, color = AlphaMuted, fontSize = 11.sp, modifier = Modifier.padding(18.dp))
+        Button(
+            onClick = {
+                busy = true
+                val ref = db.collection("rooms").document(room.id)
+                if (joined) {
+                    ref.update("memberIds", FieldValue.arrayRemove(uid)).addOnSuccessListener { onBack() }
+                        .addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Odadan çıkılamadı.") }
+                } else {
+                    db.runTransaction { tx ->
+                        val snap = tx.get(ref)
+                        val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        val cap = (snap.getLong("capacity") ?: 4L).toInt()
+                        if (members.size >= cap) throw IllegalStateException("Bu oda dolu.")
+                        tx.update(ref, "memberIds", members + uid)
+                    }.addOnSuccessListener { busy = false; status = "Odaya katıldın. Ses altyapısı henüz etkin değil." }
+                        .addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Odaya katılınamadı.") }
+                }
+            },
+            enabled = !busy && (joined || current.members.size < current.capacity),
+            modifier = Modifier.fillMaxWidth().padding(18.dp)
+        ) { Text(if (busy) "Bekle..." else if (joined) "Odadan ayrıl" else "Odaya katıl") }
     }
 }
-
-@Composable
-private fun Avatar(name: String, size: Int = 48) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Color(0xFF322052)))).border(1.dp, Color(0xFFB98AFF), CircleShape), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), color = White, fontWeight = FontWeight.Bold, fontSize = (size / 2.6f).sp)
-    }
-}
-
-private fun formatTime(total: Int): String = "%02d:%02d".format(total / 60, total % 60)
