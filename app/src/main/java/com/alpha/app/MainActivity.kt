@@ -259,9 +259,7 @@ private fun CreateRoomDialog(
                     }
                 } else {
                     Text("Sistem rastgele bir başlık ve renk seçecek. Oda kapasitesi 3 veya 4 kişi olacak.", color = AlphaMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(3, 4).forEach { n -> FilterChip(selected = capacity == n, onClick = { capacity = n }, label = { Text("$n kişi") }) }
-                    }
+                    Text("Kapasite otomatik olarak 3 veya 4 kişi seçilir.", color = AlphaMuted, fontSize = 12.sp)
                 }
                 Box(Modifier.fillMaxWidth().height(38.dp).background(category.tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     Text(if (special) category.name else "Rastgele renk: ${category.name}", color = Color.White, fontWeight = FontWeight.Bold)
@@ -274,16 +272,17 @@ private fun CreateRoomDialog(
                 val chosen = if (special) category else roomCategories.random()
                 val roomName = if (special) name.trim() else chosen.name
                 val roomId = db.collection("rooms").document().id
+                val roomCapacity = if (special) capacity else listOf(3, 4).random()
                 val data = hashMapOf<String, Any>(
                     "name" to roomName, "category" to chosen.name, "color" to chosen.color,
                     "type" to if (special) "special" else "normal",
-                    "capacity" to if (special) capacity else (if (capacity == 3) 3 else 4),
+                    "capacity" to roomCapacity,
                     "ownerId" to uid, "ownerName" to ownerName,
                     "memberIds" to listOf(uid), "isActive" to true,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("rooms").document(roomId).set(data).addOnSuccessListener {
-                    onCreated(AlphaRoom(roomId, roomName, chosen.name, chosen.color, if (special) "special" else "normal", capacity, listOf(uid), uid))
+                    onCreated(AlphaRoom(roomId, roomName, chosen.name, chosen.color, if (special) "special" else "normal", roomCapacity, listOf(uid), uid))
                 }.addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda oluşturulamadı.") }
             }) { Text(if (busy) "Oluşturuluyor..." else "Oluştur") }
         },
