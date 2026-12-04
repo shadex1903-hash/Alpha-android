@@ -24,7 +24,7 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Build release bundle
-        run: ./gradlew --no-daemon bundleRelease
+        run: gradle --no-daemon bundleRelease
       - name: Upload Android outputs
         uses: actions/upload-artifact@v4
         with:
