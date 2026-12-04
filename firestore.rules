@@ -26,7 +26,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
         && request.resource.data.memberIds is list
         && request.resource.data.memberIds.size() <= resource.data.capacity
-        && request.resource.data.memberIds.hasAll([request.auth.uid])
+        && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).hasOnly([request.auth.uid])
+        && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).hasOnly([request.auth.uid])
         && resource.data.isActive == true;
 
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
