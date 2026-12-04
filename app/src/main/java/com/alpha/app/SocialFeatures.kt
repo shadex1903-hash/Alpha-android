@@ -240,11 +240,19 @@ private fun FriendRequestsScreen(uid: String, db: FirebaseFirestore) {
         if (friends.isEmpty()) Text("Henüz arkadaşın yok.", color = SocialMuted)
         friends.forEach { user ->
             Row(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(user.name, color = SocialText, fontWeight = FontWeight.Bold)
                     Text("@${user.username}", color = SocialPurple, fontSize = 12.sp)
                     if (user.bio.isNotBlank()) Text(user.bio, color = SocialMuted, fontSize = 11.sp)
                 }
+                TextButton(onClick = {
+                    val ids = listOf(uid, user.uid).sorted()
+                    db.collection("chats").document(ids.joinToString("_")).set(mapOf(
+                        "participantIds" to ids, "createdAt" to FieldValue.serverTimestamp()
+                    ), com.google.firebase.firestore.SetOptions.merge())
+                        .addOnSuccessListener { message = "Sohbet hazır. Mesajlar sekmesinden açabilirsin." }
+                        .addOnFailureListener { message = it.localizedMessage ?: "Sohbet açılamadı." }
+                }) { Text("Mesaj") }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -325,9 +333,12 @@ private fun PrivateChatDetail(uid: String, other: PublicUser, db: FirebaseFirest
     var sending by remember { mutableStateOf(false) }
 
     LaunchedEffect(chatId) {
-        chatRef.set(mapOf("participantIds" to participants, "createdAt" to FieldValue.serverTimestamp()),
-            com.google.firebase.firestore.SetOptions.merge())
-            .addOnFailureListener { error = it.localizedMessage ?: "Sohbet açılamadı." }
+        chatRef.get().addOnSuccessListener { existing ->
+            if (!existing.exists()) {
+                chatRef.set(mapOf("participantIds" to participants, "createdAt" to FieldValue.serverTimestamp()))
+                    .addOnFailureListener { error = it.localizedMessage ?: "Sohbet açılamadı." }
+            }
+        }.addOnFailureListener { error = it.localizedMessage ?: "Sohbet açılamadı." }
     }
     DisposableEffect(chatId) {
         val registration = chatRef.collection("messages").orderBy("createdAt")
