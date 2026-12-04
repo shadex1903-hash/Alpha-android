@@ -70,7 +70,7 @@ fun AlphaAppShell(uid: String, email: String, onSignOut: () -> Unit) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                0 -> RoomsHome(uid, email, onSignOut)
+                0 -> RoomsHome(uid, displayName, onSignOut)
                 1 -> DiscoverUsersScreen(uid, db)
                 2 -> FriendRequestsScreen(uid, db)
                 else -> ProfileScreen(uid, email, displayName, db, onSignOut)
