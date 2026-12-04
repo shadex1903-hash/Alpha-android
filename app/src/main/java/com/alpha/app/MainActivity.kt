@@ -297,6 +297,7 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
     var chatText by remember { mutableStateOf("") }
     var chatMessages by remember { mutableStateOf<List<AlphaRoomMessage>>(emptyList()) }
     var chatError by remember { mutableStateOf("") }
+    var confirmCloseRoom by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Oda sohbeti aktif. Canlı ses bağlantısı sonraki aşamada eklenecek.") }
     DisposableEffect(room.id) {
         val registration = db.collection("rooms").document(room.id).addSnapshotListener { snapshot, error ->
@@ -328,6 +329,24 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
                 }
             onDispose { registration.remove() }
         }
+    }
+    if (confirmCloseRoom) {
+        AlertDialog(
+            onDismissRequest = { confirmCloseRoom = false },
+            containerColor = AlphaPanel,
+            title = { Text("Odayı kapat?", color = AlphaText) },
+            text = { Text("Bu oda ve oda sohbeti listeden kaldırılacak. Bu işlem geri alınamaz.", color = AlphaMuted) },
+            confirmButton = {
+                Button(onClick = {
+                    confirmCloseRoom = false
+                    busy = true
+                    db.collection("rooms").document(room.id).delete()
+                        .addOnSuccessListener { onBack() }
+                        .addOnFailureListener { busy = false; onError(it.localizedMessage ?: "Oda kapatılamadı.") }
+                }, enabled = !busy) { Text("Odayı kapat") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCloseRoom = false }) { Text("Vazgeç") } }
+        )
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -376,6 +395,11 @@ private fun RoomDetail(room: AlphaRoom, uid: String, displayName: String, onBack
         }
         if (chatError.isNotBlank()) Text(chatError, color = Color(0xFFFF7777), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
         Text(status, color = AlphaMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        if (current.ownerId == uid) {
+            TextButton(onClick = { confirmCloseRoom = true }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Odayı kapat", color = Color(0xFFFF7777))
+            }
+        }
         Button(
             onClick = {
                 busy = true
