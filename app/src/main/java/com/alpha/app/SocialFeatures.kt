@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,7 +65,8 @@ fun AlphaAppShell(uid: String, email: String, onSignOut: () -> Unit) {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("Odalar") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.PersonSearch, null) }, label = { Text("Ara") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.People, null) }, label = { Text("Arkadaşlar") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.AccountCircle, null) }, label = { Text("Profil") })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Mesajlar") })
+                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.AccountCircle, null) }, label = { Text("Profil") })
             }
         }
     ) { padding ->
@@ -73,6 +75,7 @@ fun AlphaAppShell(uid: String, email: String, onSignOut: () -> Unit) {
                 0 -> RoomsHome(uid, displayName, onSignOut)
                 1 -> DiscoverUsersScreen(uid, db)
                 2 -> FriendRequestsScreen(uid, db)
+                3 -> PrivateChatsScreen(uid, db)
                 else -> ProfileScreen(uid, email, displayName, db, onSignOut)
             }
         }
@@ -250,6 +253,127 @@ private fun FriendRequestsScreen(uid: String, db: FirebaseFirestore) {
             outgoing.forEach { user -> Text("@${user.username} • Bekliyor", color = SocialText, fontSize = 12.sp) }
         }
         if (message.isNotBlank()) Text(message, color = SocialPurple, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+
+private data class PrivateMessage(val id: String, val senderId: String, val text: String)
+
+@Composable
+private fun PrivateChatsScreen(uid: String, db: FirebaseFirestore) {
+    var chats by remember { mutableStateOf<List<Pair<String, PublicUser>>>(emptyList()) }
+    var selected by remember { mutableStateOf<PublicUser?>(null) }
+    var error by remember { mutableStateOf("") }
+
+    DisposableEffect(uid) {
+        val registration = db.collection("chats").whereArrayContains("participantIds", uid)
+            .addSnapshotListener { snapshot, exception ->
+                if (exception != null) error = exception.localizedMessage ?: "Mesajlar yüklenemedi."
+                else {
+                    val docs = snapshot?.documents.orEmpty()
+                    val ids = docs.mapNotNull { (it.get("participantIds") as? List<*>)?.filterIsInstance<String>()?.firstOrNull { id -> id != uid } }.toSet()
+                    if (ids.isEmpty()) chats = emptyList()
+                    else {
+                        val loaded = mutableListOf<Pair<String, PublicUser>>()
+                        var remaining = ids.size
+                        ids.forEach { other ->
+                            db.collection("users").document(other).get().addOnSuccessListener { u ->
+                                loaded += other to PublicUser(other, u.getString("displayName") ?: "ALPHA Kullanıcısı",
+                                    u.getString("username") ?: "kullanıcı", u.getString("bio") ?: "")
+                            }.addOnCompleteListener {
+                                remaining--
+                                if (remaining == 0) chats = loaded.sortedBy { it.second.username.lowercase() }
+                            }
+                        }
+                    }
+                }
+            }
+        onDispose { registration.remove() }
+    }
+
+    if (selected != null) {
+        PrivateChatDetail(uid, selected!!, db) { selected = null }
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Mesajlar", color = SocialText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Arkadaşlarınla özel sohbet", color = SocialMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF7777))
+        if (chats.isEmpty()) Text("Henüz özel sohbetin yok. Önce bir arkadaş ekle.", color = SocialMuted)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(chats, key = { it.first }) { item ->
+                Row(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(14.dp))
+                    .clickable { selected = item.second }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(item.second.name, color = SocialText, fontWeight = FontWeight.Bold)
+                        Text("@${item.second.username}", color = SocialPurple, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivateChatDetail(uid: String, other: PublicUser, db: FirebaseFirestore, onBack: () -> Unit) {
+    val participants = listOf(uid, other.uid).sorted()
+    val chatId = participants.joinToString("_")
+    val chatRef = db.collection("chats").document(chatId)
+    var messages by remember { mutableStateOf<List<PrivateMessage>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+
+    LaunchedEffect(chatId) {
+        chatRef.set(mapOf("participantIds" to participants, "createdAt" to FieldValue.serverTimestamp()),
+            com.google.firebase.firestore.SetOptions.merge())
+            .addOnFailureListener { error = it.localizedMessage ?: "Sohbet açılamadı." }
+    }
+    DisposableEffect(chatId) {
+        val registration = chatRef.collection("messages").orderBy("createdAt")
+            .limit(100).addSnapshotListener { snapshot, exception ->
+                if (exception != null) error = exception.localizedMessage ?: "Mesajlar yüklenemedi."
+                else messages = snapshot?.documents?.map { d ->
+                    PrivateMessage(d.id, d.getString("senderId") ?: "", d.getString("text") ?: "")
+                } ?: emptyList()
+            }
+        onDispose { registration.remove() }
+    }
+
+    Column(Modifier.fillMaxSize().padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Geri") }
+            Column {
+                Text(other.name, color = SocialText, fontWeight = FontWeight.Bold)
+                Text("@${other.username}", color = SocialPurple, fontSize = 11.sp)
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false,
+            contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(messages, key = { it.id }) { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.senderId == uid) Arrangement.End else Arrangement.Start) {
+                    Text(m.text, color = SocialText, modifier = Modifier.widthIn(max = 280.dp)
+                        .background(if (m.senderId == uid) SocialPurple.copy(alpha = .35f) else SocialPanel, RoundedCornerShape(12.dp))
+                        .padding(10.dp))
+                }
+            }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF7777), fontSize = 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(draft, { draft = it.take(1000) }, modifier = Modifier.weight(1f),
+                placeholder = { Text("Mesaj yaz...") }, maxLines = 3)
+            Spacer(Modifier.width(8.dp))
+            Button(enabled = draft.isNotBlank() && !sending, onClick = {
+                val text = draft.trim()
+                if (text.isEmpty()) return@Button
+                sending = true
+                chatRef.collection("messages").add(mapOf(
+                    "senderId" to uid, "text" to text,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )).addOnSuccessListener { draft = ""; sending = false }
+                    .addOnFailureListener { error = it.localizedMessage ?: "Mesaj gönderilemedi."; sending = false }
+            }) { Text("Gönder") }
+        }
     }
 }
 
